@@ -54,6 +54,32 @@ def test_commit_message_format(s, ok):
 
 
 @pytest.mark.parametrize(
+    ("s", "ok"),
+    [
+        ("def test_add():\n    assert add(1, 2) == 3", True),
+        ("```python\ndef test_add():\n    assert add(1, 2) == 3\n```", True),
+        ("```py\nasync def test_fetch():\n    assert await fetch()\n```", True),
+        ("class TestAdd:\n    def test_add(self):\n        assert add(1, 2) == 3", True),
+        ("Here are the tests:\n\n```python\ndef test_add():\n    assert add(1, 2) == 3\n```", True),
+        ("def add(a, b):\n    return a + b", False),
+        ("class TestAdd:\n    def helper(self):\n        return 3", False),
+        (
+            "class AddTests(unittest.TestCase):\n    def test_add(self):\n        self.assertEqual(add(1, 2), 3)",
+            True,
+        ),
+        ("def helper():\n    def test_add():\n        assert add(1, 2) == 3", False),
+        ("class Helper:\n    def test_add(self):\n        assert add(1, 2) == 3", False),
+        ("def test_add(:\n    assert True", False),
+        ("```js\ntest('add', () => {})\n```", False),
+        ("", False),
+        ("I would write a test for add.", False),
+    ],
+)
+def test_unit_test_format(s, ok):
+    assert checks.valid("unit-test", s, []) is ok
+
+
+@pytest.mark.parametrize(
     ("answer", "ok"),
     [
         ("Fix retry handling\n\n## Tests\n- Unit tests pass.", True),
