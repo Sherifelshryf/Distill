@@ -1,3 +1,5 @@
+import json
+
 import numpy as np
 import pytest
 from typer.testing import CliRunner
@@ -19,6 +21,9 @@ LABELLED = [
     ("Please suggest a good conventional commit message", "commit-message"),
     ("Draft a PR description for these changes", "pr-description"),
     ("write the pull request body summarising the commits", "pr-description"),
+    ("Write a changelog entry for this", "changelog"),
+    ("Could you draft a brief changelog entry for the fix?", "changelog"),
+    ("Generate the changelog entries from these commits", "changelog"),
     ("Add docstrings to every public function in utils.py", "docstring"),
     ("write a docstring for this function", "docstring"),
     ("Write unit tests for parse_date", "unit-test"),
@@ -33,6 +38,9 @@ LABELLED = [
     ("Why is the commit hook failing?", None),
     ("rename the tests folder", None),
     ("The docstring style guide says what?", None),
+    ("Check the changelog entry for typos", None),
+    ("Don't write a changelog entry yet", None),
+    ("Write tests for the changelog entry parser", "unit-test"),
     ("I committed the message already, now push", None),
     ("refactor the payment module", None),
     ("can you run the tests", None),
@@ -40,6 +48,12 @@ LABELLED = [
     ("please write a commit message for this", "commit-message"),
     ("Explain how to write a commit message", "explain"),
     ("Write tests for the commit message parser", "unit-test"),
+    ("Write a changelog entry parser in Python", None),
+    ("Write a commit message parser in Python", None),
+    ("Create a commit message validator", None),
+    ("Write a changelog entry generator", None),
+    ("Write a commit message linter", None),
+    ("Write a commit message for the parser fix", "commit-message"),
     ("Don't write a commit message, just stage it", None),
     ("never add docstrings here", None),
     ("I want you to fix the bug, not the lint errors", None),
@@ -236,6 +250,85 @@ def test_status_cli(tmp_path, monkeypatch):
     assert "4" in lines["commit-message"] and "ready to train" in lines["commit-message"]
     assert "collecting (needs 3)" in lines["explain"]
     assert "stays on claude-opus-5-5" in lines["other"]
+
+
+def test_status_json_empty(tmp_path, monkeypatch):
+    monkeypatch.setenv("DISTILL_HOME", str(tmp_path))
+    config.save(config.Config(model="test-model", precision="8bit"))
+    result = CliRunner().invoke(app, ["status", "--json"])
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout) == {
+        "total_captured": 0,
+        "model": "test-model",
+        "precision": "8bit",
+        "tasks": [],
+    }
+
+
+def test_status_json_groups_without_snippets(tmp_path, monkeypatch):
+    def noisy_embed(texts):
+        print("embedding progress")
+        return fake_embed(texts)
+
+    monkeypatch.setenv("DISTILL_HOME", str(tmp_path))
+    monkeypatch.setattr(tasks, "embed", noisy_embed)
+    config.save(config.Config())
+    db = store.connect()
+    for i in range(3):
+        add(db, anth(f"private request {i}", system="naming a coding session"), {"content": "private reply"})
+    add(db, anth("first", system="bash command prefix"))
+    add(db, anth("second", system="summarize the conversation"))
+    db.close()
+    result = CliRunner().invoke(app, ["status", "--json"])
+    assert result.exit_code == 0, result.output
+    data = json.loads(result.stdout)
+    assert data["total_captured"] == 5
+    assert "embedding progress" in result.stderr
+    assert "private" not in result.stdout
+    assert {t["name"]: t["example_count"] for t in data["tasks"]} == {
+        "cluster-1": 3,
+        "cluster-2": 1,
+        "cluster-3": 1,
+    }
+    for task in data["tasks"]:
+        assert task["detector"] == "cluster"
+        assert task["latest_match_score"] is None
+
+
+@pytest.mark.parametrize("score", [0.0, 0.8765])
+def test_status_json_reports_stored_status_and_latest_score(tmp_path, monkeypatch, score):
+    monkeypatch.setenv("DISTILL_HOME", str(tmp_path))
+    config.save(config.Config())
+    db = store.connect()
+    add(db, anth("Write a commit message"))
+    tasks.group(db, 0.15, fake_embed)
+    tid = db.execute("select id from tasks").fetchone()[0]
+    db.execute("update tasks set status = 'training', name = 'renamed'")
+    run_id = db.execute(
+        "insert into runs (task_id, base_model, precision, adapter_path, started_at, n_train)"
+        " values (?, 'model', '4bit', '/adapter', 1, 1)",
+        (tid,),
+    ).lastrowid
+    for value in (0.25, score):
+        db.execute(
+            "insert into evals (run_id, created_at, match_score, base_match, format_valid, teacher_format,"
+            " n_holdout, passed, reasons, samples_json) values (?, 1, ?, 0, 1, 1, 1, 0, '[]', '[]')",
+            (run_id, value),
+        )
+    db.commit()
+    db.close()
+    result = CliRunner().invoke(app, ["status", "--json"])
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout)["tasks"] == [
+        {
+            "id": tid,
+            "name": "renamed",
+            "detector": "builtin",
+            "status": "training",
+            "example_count": 1,
+            "latest_match_score": score,
+        }
+    ]
 
 
 def test_agent_requests_cluster_by_instruction():
