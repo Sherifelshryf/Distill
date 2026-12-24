@@ -5,8 +5,30 @@ import json
 import re
 import statistics
 
-CODE_TASKS = {"unit-test", "lint-fix", "docstring"}
+CODE_TASKS = {"unit-test", "lint-fix", "docstring", "type-hints"}
 FENCE = re.compile(r"```(?:python|py)?\n(.*?)```", re.DOTALL)
+JS_FENCE = re.compile(
+    r"^ {0,3}```(?:javascript|typescript|js|jsx|ts|tsx)[ \t]*\r?\n(.*?)^ {0,3}```[ \t]*\r?$",
+    re.MULTILINE | re.DOTALL,
+)
+# A JSDoc comment that says something, with code after it. An import or a string only counts as the name
+# of a member, so a file header above an import or 'use strict' doesn't pass. With a quote or a slash
+# before it on the line, the comment is quoted or commented out.
+JSDOC = re.compile(
+    r"""^[^"'`/\n]*/\*\*(?!/|[\s*]*\*/)(?>.*?\*/)"""
+    r"""(?:\s|//[^\n]*|/\*(?!\*)(?>.*?\*/))*+"""  # a lint or compiler comment may come in between
+    r"""(?:(?!import\b)[\w$@#*\[]|(?:import|"[^"\n]*"|'[^'\n]*')\s*[(<:=?])""",
+    re.MULTILINE | re.DOTALL,
+)
+# Skip comments and quoted examples before looking for a standalone Jest/Vitest call.
+# Only template literals can span unescaped line endings.
+JS_NON_CODE = re.compile(
+    r"""//[^\n]*|/\*.*?(?:\*/|\Z)|"(?:\\(?:\r\n|.)|[^"\\\r\n])*"|'(?:\\(?:\r\n|.)|[^'\\\r\n])*'|`(?:\\.|[^`\\])*`""",
+    re.DOTALL,
+)
+JS_TEST_CALL = re.compile(
+    r"(?:^|[;{])[ \t]*(?:(?:test|describe|it)\.each|(?:it|test)\.only|test|it|describe)\s*\(", re.MULTILINE
+)
 # a line that starts a new markdown block (list, heading, quote, fence, rule)
 BLOCK = re.compile(r" {0,3}(?:[-*+]\s|\d+[.)]\s|#|>|```|~~~|(?:\*[ \t]*){3,}$|(?:_[ \t]*){3,}$)")
 
@@ -66,12 +88,16 @@ def _is_test_class(node: ast.ClassDef) -> bool:
 
 
 def unit_test(s: str) -> bool:
-    """Python that parses and defines a collectable test.
+    """A fenced Jest/Vitest call or Python that parses and defines a collectable test.
 
     Only module-level test_* functions and test_* methods directly on a
     supported test class (Test* or a TestCase subclass) count; a test_*
     nested in a helper or on a plain class is never collected.
     """
+    for block in JS_FENCE.findall(s):
+        if JS_TEST_CALL.search(JS_NON_CODE.sub(" ", block)):
+            return True
+
     blocks = FENCE.findall(s) or [s]
     found = False
     for b in blocks:
@@ -102,7 +128,9 @@ def valid(task: str, s: str, teacher: list[str]) -> bool:
 
 
 def docstring(s: str) -> bool:
-    """Look for a docstring on a function, method, or class."""
+    """Look for a docstring (Python) or JSDoc comment (JS/TS) on a function, method, or class."""
+    if JSDOC.search(s):
+        return True
     for block in FENCE.findall(s) or [s.strip()]:
         try:
             tree = ast.parse(block)
