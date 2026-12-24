@@ -26,6 +26,11 @@ LABELLED = [
     ("Generate the changelog entries from these commits", "changelog"),
     ("Write release notes for v1.2", "release-notes"),
     ("Draft the release notes from these commits", "release-notes"),
+    ("Create docstrings for this function", "docstring"),
+    ("Add Python docstrings to this module", "docstring"),
+    ("Add Google-style docstrings to foo.py", "docstring"),
+    ("Add the missing docstrings", "docstring"),
+    ("Write a Google-style docstring linter", None),
     ("Add docstrings to every public function in utils.py", "docstring"),
     ("write a docstring for this function", "docstring"),
     ("Write unit tests for parse_date", "unit-test"),
@@ -33,6 +38,10 @@ LABELLED = [
     ("Fix the mypy errors in models.py", "lint-fix"),
     ("fix these eslint warnings", "lint-fix"),
     ("Fix the type errors reported by pyright", "lint-fix"),
+    ("Add return type hints to these functions", "type-hints"),
+    ("Add the missing type annotations in models.py", "type-hints"),
+    ("Create a type annotation parser", None),
+    ("Create the missing return type hints", "type-hints"),
     ("Add type hints to this function", "type-hints"),
     ("Add type annotations to utils.py", "type-hints"),
     ("Please add missing type hints to this code", "type-hints"),
@@ -85,6 +94,51 @@ LABELLED = [
 @pytest.mark.parametrize(("text", "want"), LABELLED)
 def test_detectors(text, want):
     assert tasks.detect(anth(text)) == want
+
+
+@pytest.mark.parametrize(
+    ("text", "want"),
+    [
+        ("Write a git commit message for this diff", "commit-message"),
+        ("Write a one line commit message", "commit-message"),
+        ("Summarize this diff as a commit message", "commit-message"),
+        ("Summarize these changes as a commit message", "commit-message"),
+        ("Summarize the diff in a commit message", "commit-message"),
+        ("Please summarise my changes into a concise git commit message", "commit-message"),
+        ("Summarize this change in a one line commit message", "commit-message"),
+        ("Summarize my diff into a commit msg", "commit-message"),
+        ("Write a one-line commit message", "commit-message"),
+        ("Please generate a concise git commit msg", "commit-message"),
+        ("Could you draft a one line conventional git commit message?", "commit-message"),
+        ("SUMMARISE THIS DIFF AS A COMMIT MESSAGE", "commit-message"),
+        (
+            "Context: this follows a bug fix.\nPlease summarise this diff as a short commit message",
+            "commit-message",
+        ),
+        ("Summarize this diff", "explain"),
+        ("Summarize the changes in this file", "explain"),
+        ("Summarize these changes", "explain"),
+        ("Summarize my diff", "explain"),
+        ("Summarize the changes into a commit message parser", "explain"),
+        ("Summarize these changes in a commit message generator", "explain"),
+        ("Explain how to summarize these changes as a commit message", "explain"),
+        ("Explain how to write a git commit message", "explain"),
+        ("Write tests for the git commit message parser", "unit-test"),
+        ("Write a git commit message parser in Python", None),
+        ("Create a one line commit message validator", None),
+        ("Write a git commit message linter", None),
+        ("Create a one line commit message generator", None),
+        ("Summarize this diff as a commit message parser", "explain"),
+        ("Don't write a git commit message, just stage it", None),
+        ("Write a git PR description", None),
+        ("Write a one line changelog entry", None),
+    ],
+)
+def test_commit_message_prompt_variants(text, want):
+    req = anth(text)
+    assert tasks.detect(req) == want
+    resp = {"content": [{"type": "text", "text": "synthetic reply"}]}
+    assert tasks.route(req, resp) == ((f"builtin:{want}", want) if want else None)
 
 
 def test_type_hints_route_enables_code_parse_check():
@@ -235,6 +289,25 @@ def test_group_routes_and_clusters(db):
     assert tasks.group(db, 0.15, fake_embed) == 1
     assert names(db)[f] == got[b]
     assert tasks.group(db, 0.15, fake_embed) == 0
+
+
+def test_commit_message_prompt_variants_group_with_existing_examples(db):
+    first = add(db, anth("Write a commit message for this diff"))
+    messages = [
+        add(db, anth("Write a git commit message for this diff")),
+        add(db, anth("Write a one line commit message")),
+        add(db, anth("Summarize this diff as a commit message")),
+        add(db, anth("Summarize these changes as a commit message")),
+    ]
+    summaries = [add(db, anth("Summarize this diff")), add(db, anth("Summarize the changes in this file"))]
+
+    def no_embed(_texts):
+        pytest.fail("all of these prompts should match built-in detectors")
+
+    assert tasks.group(db, 0.15, no_embed) == 7
+    assert names(db) == {cid: "commit-message" for cid in [first, *messages]} | {
+        cid: "explain" for cid in summaries
+    }
 
 
 def test_splits_fixed_after_rename(db):
