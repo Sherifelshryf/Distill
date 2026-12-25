@@ -228,6 +228,24 @@ def test_parses_checks_every_fenced_block():
     assert not checks.parses(two)
 
 
+@pytest.mark.parametrize("label", ["python", "python3", "python  ", "py", ""])
+def test_python_fence_labels(label):
+    answer = f"```{label}\ndef test_add():\n    assert 1 + 1 == 2\n```"
+    assert checks.unit_test(answer)
+    assert checks.parses(answer)
+
+
+def test_parses_checks_a_broken_python3_block():
+    two = "```python\nx = 1\n```\ntext\n```python3\ndef f(:\n```"
+    assert not checks.parses(two)
+    assert not checks.unit_test("```python\ndef test_a():\n    pass\n```\n```python3\ndef f(:\n```")
+
+
+def test_bare_python_still_parses():
+    assert checks.unit_test("def test_add():\n    assert 1 + 1 == 2")
+    assert checks.parses("def test_add():\n    assert 1 + 1 == 2")
+
+
 class Tok:
     def encode(self, text, add_special_tokens=False):
         return text.split(" ")
