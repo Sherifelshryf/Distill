@@ -35,6 +35,13 @@ LABELLED = [
     ("write a docstring for this function", "docstring"),
     ("Write unit tests for parse_date", "unit-test"),
     ("add tests for the retry helper", "unit-test"),
+    ("Write vitest tests for the slug helper", "unit-test"),
+    ("Write a unit test that covers the empty cart", "unit-test"),
+    ("Add tests covering the retry path", "unit-test"),
+    ("Add tests that cover the retry path", "unit-test"),
+    ("Add tests to cover the missing file case", "unit-test"),
+    ("Add tests to CI", None),
+    ("Write a test cover page", None),
     ("Fix the mypy errors in models.py", "lint-fix"),
     ("fix these eslint warnings", "lint-fix"),
     ("Fix the type errors reported by pyright", "lint-fix"),
@@ -74,6 +81,12 @@ LABELLED = [
     ("Create a commit message validator", None),
     ("Write a changelog entry generator", None),
     ("Write a commit message linter", None),
+    ("Write a commit message template", None),
+    ("Write a commit message using this template", "commit-message"),
+    ("Write a commit message\nhook up the retry", "commit-message"),
+    ("Add type hints hooks.py", "type-hints"),
+    ("Write a commit message hook in bash", None),
+    ("Create a PR description template for our repo", None),
     ("Write a docstring linter in Python", None),
     ("Generate a docstring validator", None),
     ("Write a PR description generator", None),
@@ -93,6 +106,27 @@ LABELLED = [
 
 @pytest.mark.parametrize(("text", "want"), LABELLED)
 def test_detectors(text, want):
+    assert tasks.detect(anth(text)) == want
+
+
+@pytest.mark.parametrize(
+    ("text", "want"),
+    [
+        ("Explain this ticket:\n\nAdd tests for the retry path", "explain"),
+        ("Summarize this patch:  \r\nWrite a commit message for foo", "explain"),
+        ("Add tests for this helper:\nWrite a docstring for foo", "unit-test"),
+        ("Draft release notes:\nWrite a changelog entry for v2", "release-notes"),
+        ("Ticket:\nWrite a commit message for foo", "commit-message"),
+        ("diff --git a b\n+one\n\nExplain this diff", "explain"),
+        ("EXPLAIN ANALYZE\nSELECT 1;\nWrite a commit message for this SQL", "commit-message"),
+        ("explain:\n\tpsql -f plan.sql\nWrite a commit message for this Makefile", "commit-message"),
+        ("explain :\n\tpsql -f plan.sql\nWrite a commit message for this Makefile", "commit-message"),
+        ("explain plan:\n\tpsql -f plan.sql\nWrite a commit message for this Makefile", "commit-message"),
+        ("explain plan:\n\n\tpsql -f plan.sql\nWrite a commit message for this Makefile", "commit-message"),
+        ("Explain this ticket:\n\tAcceptance criteria:\nAdd tests for the retry path", "explain"),
+    ],
+)
+def test_instruction_with_pasted_text(text, want):
     assert tasks.detect(anth(text)) == want
 
 

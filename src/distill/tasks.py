@@ -36,7 +36,7 @@ _adj = rf"(?:(?:{_adj_words})\s+)*"
 _commit_adj = rf"(?:(?:{_adj_words}|git|one line)\s+)*"
 _art = r"(?:(?:a|an|the|me a|me an)\s+)?"
 # A request for a parser (etc.) is about writing software, not drafting the artifact.
-_not_tool = r"(?![^\S\r\n]+(?:parser|validator|linter|generator)s?\b)"
+_not_tool = r"(?![^\S\r\n]+(?:(?:parser|validator|linter|generator)s?|(?:template|hook)s?(?!\.\w))\b)"
 _commit_message = rf"{_art}{_commit_adj}commit (?:message|msg)\b{_not_tool}"
 DETECTORS = {
     "commit-message": rf"{_p}(?:{_verb}\s+{_commit_message}"
@@ -47,7 +47,8 @@ DETECTORS = {
     "release-notes": rf"{_p}{_verb}\s+{_art}{_adj}release notes\b{_not_tool}",
     "docstring": rf"{_p}{_add}{_adj}(?:(?:Python|Google-style)\s+)?docstrings?\b{_not_tool}",
     "type-hints": rf"{_p}{_add}{_adj}(?:return\s+)?type (?:hints?|annotations?)\b{_not_tool}",
-    "unit-test": rf"{_p}(?:write|add|generate|create)\s+(?:(?:a|some|the)\s+)?(?:(?:unit|pytest|jest)\s+)?tests? for\b",
+    "unit-test": rf"{_p}(?:write|add|generate|create)\s+(?:(?:a|some|the)\s+)?"
+    r"(?:(?:unit|pytest|jest|vitest)\s+)?tests?\s+(?:for|covering|that covers?|to cover)\b",
     "lint-fix": rf"{_p}fix\s+(?:(?:the|these|all|this|remaining)\s+)*"
     r"(?:lint|linter|ruff|eslint|flake8|mypy|pyright|tsc|type) (?:errors?|warnings?|issues?)\b",
     "explain": rf"{_p}(?:explain|summari[sz]e)\b|{_p}what does (?:this|the following) (?:code|function|file|snippet)\b",
@@ -60,6 +61,16 @@ Embed = Callable[[list[str]], np.ndarray]
 
 def detect(req: dict) -> str | None:
     text = prompt.instruction(req)[:2000]
+    # An opening request like "Explain this ticket:" takes priority over pasted
+    # instructions. Skip single-word labels and Makefile targets followed by a tabbed recipe.
+    head, _, rest = text.partition("\n")
+    head = head.rstrip()
+    body = rest.lstrip("\r\n").partition("\n")[0].rstrip()
+    recipe = body.startswith("\t") and not body.endswith(":")
+    if rest and head.endswith(":") and len(head[:-1].split()) > 1 and not recipe:
+        for name, rx in DETECTORS.items():
+            if rx.match(head):
+                return name
     for name, rx in DETECTORS.items():
         if rx.search(text):
             return name

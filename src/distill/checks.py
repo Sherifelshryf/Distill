@@ -40,9 +40,25 @@ def _json(s: str):
         return None
 
 
+# A chatty opening can fill a line by itself. On the same line as the
+# subject, only reject a commit message label ("Commit message: fix ...").
+COMMIT_MESSAGE_PREAMBLE = re.compile(
+    r"(?:sure|certainly|of course)[.!]?$"
+    r"|(?:sure|certainly|of course|here(?:['’]s| is| are)|to (?:create|write|summari[sz]e))\b.*:$"
+    r"|(?:(?:sure|certainly|of course)[!,.]?\s+)?"
+    r"(?:here(?:['’]s|\s+is)\s+(?:a|the|your)\s+[^:]*?)?"
+    r"(?:suggested )?commit message(?:\s+for\s+[^:]+)?\s*:",
+    re.IGNORECASE,
+)
+
+
 def commit_message(s: str) -> bool:
     first = s.strip().splitlines()[0] if s.strip() else ""
-    return 0 < len(first) <= 72 and not first.startswith(("#", "*", "`", "-"))
+    return (
+        0 < len(first) <= 72
+        and not first.startswith(("#", "*", "`", "-"))
+        and not COMMIT_MESSAGE_PREAMBLE.match(first)
+    )
 
 
 def pr_description(s: str) -> bool:
